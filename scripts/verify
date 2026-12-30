@@ -69,10 +69,10 @@ import re, sys, pathlib
 import xml.etree.ElementTree as ET
 
 
-def check_svgs(directory):
+def check_svgs(directory, names):
     print(f"▶ SVG checks in {directory}")
     failures = []
-    for name in ("pip-patrol-light.svg", "pip-patrol-dark.svg"):
+    for name in names:
         p = directory / name
         if not p.is_file():
             failures.append(f"{p}: missing")
@@ -86,14 +86,25 @@ def check_svgs(directory):
             if bad in text:
                 failures.append(f"{p}: contains {bad}")
         links = [u for u in re.findall(r"https?://[^\s\"'<>)]+", text) if u != "http://www.w3.org/2000/svg"]
+        if name == "pip-power.svg":
+            if re.search(r"<(?:[\w.-]+:)?filter\b|\bfilter\s*[:=]", text, re.I):
+                failures.append(f"{p}: contains a filter")
+            # The banner reuses paths and clips via local fragment IDs only.
+            refs = re.findall(r'''(?:\b(?:href|src)\s*=|\burl\()\s*["']?([^\s"')>]+)''', text, re.I)
+            links.extend(ref for ref in refs if not ref.startswith("#"))
         if links:
             failures.append(f"{p}: external link {links[0]}")
-        if p.stat().st_size > 300_000:
+        size = p.stat().st_size
+        if name == "pip-power.svg" and size >= 300_000:
+            failures.append(f"{p}: must be smaller than 300 KB")
+        elif size > 300_000:
             failures.append(f"{p}: larger than 300 KB")
     return failures
 
 
-fail = check_svgs(pathlib.Path(sys.argv[1])) + check_svgs(pathlib.Path(sys.argv[2]))
+patrol = ("pip-patrol-light.svg", "pip-patrol-dark.svg")
+fail = check_svgs(pathlib.Path(sys.argv[1]), patrol)
+fail += check_svgs(pathlib.Path(sys.argv[2]), (*patrol, "pip-power.svg"))
 if fail:
     print("\n".join("✗ " + f for f in fail)); sys.exit(1)
 print("✅ verify 通过")
